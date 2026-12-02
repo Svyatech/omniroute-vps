@@ -28,10 +28,14 @@
 
 ```bash
 ssh root@<VPS_IP>
-git clone git@github.com:Svyatech/omniroute-vps.git /opt/omniroute
+git clone https://github.com/Svyatech/omniroute-vps.git /opt/omniroute
 cd /opt/omniroute
 sudo make deploy
 ```
+
+Репозиторий можно держать публичным: секретов в нём нет, `.env` генерируется
+уже на VPS и в git не попадает. Если хочешь приватный — добавь SSH-ключ VPS
+как deploy key в настройках репозитория и клонируй по SSH.
 
 `make deploy` последовательно:
 
