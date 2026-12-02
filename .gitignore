@@ -8,3 +8,7 @@ backups/
 data/
 *.log
 .DS_Store
+
+# Editors
+.idea/
+.vscode/
