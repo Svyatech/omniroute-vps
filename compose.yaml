@@ -50,7 +50,8 @@ services:
       redis:
         condition: service_healthy
     env_file:
-      - .env
+      # VPS default: .env. Local sandbox overrides this with _local/.env.
+      - ${OMNIROUTE_ENV_FILE:-.env}
     environment:
       NODE_ENV: production
       PORT: "20128"

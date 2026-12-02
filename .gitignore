@@ -3,6 +3,9 @@
 .env.*
 !.env.example
 
+# Local deployment sandbox (compose override, .env, Caddyfile, volumes)
+_local/
+
 # Local/backup data
 backups/
 data/

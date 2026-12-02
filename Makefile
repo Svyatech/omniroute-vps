@@ -3,14 +3,17 @@
 
 # OmniRoute VPS stack — https://github.com/Svyatech/omniroute-vps
 # First deploy:     sudo make deploy
-# Local debugging:  make local-deploy   (run in a separate local clone)
+# Local debugging:  make local-deploy   (sandbox lives in _local/, gitignored)
 
 COMPOSE ?= docker compose
 SERVICE ?=
 IP ?=
 
-# Local sandbox: separate project name so volumes never collide with the VPS.
-LOCAL_COMPOSE = docker compose -p omniroute-local -f compose.yaml -f compose.local.yaml
+# Local sandbox: _local/ is gitignored; separate project name so volumes
+# never collide with the VPS.
+LOCAL_DIR ?= _local
+LOCAL_ENV ?= $(LOCAL_DIR)/.env
+LOCAL_COMPOSE = OMNIROUTE_ENV_FILE=$(LOCAL_ENV) docker compose -p omniroute-local --env-file $(LOCAL_ENV) -f compose.yaml -f $(LOCAL_DIR)/compose.local.yaml
 
 DOMAIN := $(shell grep -E '^OMNIROUTE_DOMAIN=' .env 2>/dev/null | cut -d= -f2)
 
@@ -109,14 +112,14 @@ local-deploy: ## Local first start: .env + pull + up
 	$(MAKE) local-up
 	@$(MAKE) --no-print-directory local-show
 
-local-init: ## Generate local .env (localhost, internal CA)
-	bash init-local.sh
+local-init: ## Generate _local/.env (localhost, internal CA)
+	bash $(LOCAL_DIR)/init-local.sh
 
 local-pull: ## Pull images for the local stack
 	$(LOCAL_COMPOSE) pull redis omniroute caddy-local
 
 local-up: ## Start local stack (direct :20128 + HTTPS :8443)
-	@test -f .env || { echo "error: .env is missing. Run 'make local-init' first."; exit 1; }
+	@test -f $(LOCAL_ENV) || { echo "error: $(LOCAL_ENV) is missing. Run 'make local-init' first."; exit 1; }
 	$(LOCAL_COMPOSE) up -d redis omniroute caddy-local
 
 local-down: ## Stop local stack (keeps volumes)
@@ -147,7 +150,7 @@ local-shell: ## Open a shell in the local OmniRoute container
 local-show: ## Print local URLs and password
 	@echo "Direct:   http://127.0.0.1:20128/login"
 	@echo "HTTPS:    https://localhost:8443/login  (self-signed)"
-	@echo "Password: $$(grep -E '^INITIAL_PASSWORD=' .env | cut -d= -f2-)"
+	@echo "Password: $$(grep -E '^INITIAL_PASSWORD=' $(LOCAL_ENV) | cut -d= -f2-)"
 
 local-config: ## Validate the local compose merge
 	$(LOCAL_COMPOSE) config --quiet && echo "config: OK"

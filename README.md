@@ -81,19 +81,26 @@ export OMNIROUTE_API_KEY="sk-..."
 
 ## Локальная отладка
 
-Не запускай локальный стек в каталоге с боевым `.env` — сделай отдельный клон:
+Локальный деплой живёт в этом же репозитории, в каталоге `_local/`, который
+целиком в `.gitignore`:
+
+```
+_local/
+├── .env              # локальные секреты
+├── compose.local.yaml
+├── Caddyfile.local
+└── ...               # Docker volumes (named, project omniroute-local)
+```
 
 ```bash
-git clone https://github.com/Svyatech/omniroute-vps.git ~/projects/omniroute-vps-local
-cd ~/projects/omniroute-vps-local
 make local-deploy
 ```
 
 `local-deploy`:
 
-- создаёт локальный `.env` (gitignored) с `localhost` и новыми секретами;
+- создаёт `_local/.env` с `localhost` и новыми секретами;
 - поднимает Redis + OmniRoute + отдельный Caddy с внутренним CA;
-- использует проект `omniroute-local`, поэтому volumes не пересекаются с VPS;
+- использует project name `omniroute-local`, поэтому volumes не пересекаются с VPS;
 - не трогает UFW, swap и не требует root;
 - не пытается получить сертификат Let's Encrypt.
 
@@ -107,9 +114,11 @@ make local-health
 make local-logs SERVICE=omniroute
 make local-down
 make local-reset    # DESTRUCTIVE: удалить локальные volumes
+rm -rf _local       # удалить и сам sandbox вместе с .env
 ```
 
-Локальный `.env` и volumes живут только в этом клоне и не попадают в git.
+`_local/` не коммитится и не пушится: в git попадают только `compose.yaml`,
+`Caddyfile`, Makefile и VPS-скрипты.
 
 ## Команды
 
