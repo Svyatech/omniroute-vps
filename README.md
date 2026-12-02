@@ -117,6 +117,11 @@ make local-reset    # DESTRUCTIVE: удалить локальные volumes
 rm -rf _local       # удалить и сам sandbox вместе с .env
 ```
 
+Если в корне нет боевого `.env`, общие команды `make down`, `make ps`,
+`make logs`, `make restart`, `make health`, `make shell`, `make show` и
+`make password` автоматически работают с локальным стеком. `make up` и
+`make update` всегда относятся к VPS — для локалки есть `local-*`.
+
 `_local/` не коммитится и не пушится: в git попадают только `compose.yaml`,
 `Caddyfile`, Makefile и VPS-скрипты.
 

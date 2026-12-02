@@ -40,57 +40,76 @@ init: ## Generate .env with secrets (IP=1.2.3.4 optional; never overwrites)
 		bash init-env.sh $(IP); \
 	fi
 
-pull: ## Pull the pinned OmniRoute, Redis and Caddy images
+pull: ## Pull VPS images
+	@test -f .env || { echo "error: .env is missing. VPS: make init. Local: make local-pull."; exit 1; }
 	$(COMPOSE) pull
 
-up: ## Start the stack
-	@test -f .env || { echo "error: .env is missing. Run 'make init' first."; exit 1; }
+up: ## Start the VPS stack
+	@test -f .env || { echo "error: .env is missing. VPS: make init. Local: make local-up."; exit 1; }
 	$(COMPOSE) up -d
 
-down: ## Stop and remove containers (keeps data volumes)
-	$(COMPOSE) down
+down: ## Stop the stack (VPS; falls back to local if .env is absent)
+	@if [ -f .env ]; then $(COMPOSE) down; else echo "root .env not found -> stopping local stack"; $(MAKE) --no-print-directory local-down; fi
 
-stop: ## Stop containers without removing them
-	$(COMPOSE) stop
+stop: ## Stop containers (VPS; local fallback)
+	@if [ -f .env ]; then $(COMPOSE) stop; else echo "root .env not found -> stopping local stack"; $(MAKE) --no-print-directory local-stop; fi
 
-restart: ## Restart containers
-	$(COMPOSE) restart
+restart: ## Restart containers (VPS; local fallback)
+	@if [ -f .env ]; then $(COMPOSE) restart; else echo "root .env not found -> restarting local stack"; $(MAKE) --no-print-directory local-restart; fi
 
-recreate: ## Recreate containers to pick up .env changes
+recreate: ## Recreate containers after .env changes (VPS)
+	@test -f .env || { echo "error: .env is missing. For local use 'make local-recreate'."; exit 1; }
 	$(COMPOSE) up -d --force-recreate
 
-ps: ## Show stack status
-	$(COMPOSE) ps
+ps: ## Show stack status (VPS; local fallback)
+	@if [ -f .env ]; then $(COMPOSE) ps; else echo "root .env not found -> local stack"; $(MAKE) --no-print-directory local-ps; fi
 
-logs: ## Tail logs (SERVICE=omniroute|caddy|redis)
-	$(COMPOSE) logs -f --tail=100 $(SERVICE)
+logs: ## Tail logs (SERVICE=...; VPS; local fallback)
+	@if [ -f .env ]; then $(COMPOSE) logs -f --tail=100 $(SERVICE); else echo "root .env not found -> local stack"; $(MAKE) --no-print-directory local-logs SERVICE=$(SERVICE); fi
 
-health: ## Check the public /healthz endpoint
-	@test -n "$(DOMAIN)" || { echo "error: OMNIROUTE_DOMAIN is not set in .env"; exit 1; }
-	@curl -fsS "https://$(DOMAIN)/healthz" && echo
+health: ## Check /healthz (VPS; local fallback)
+	@if [ -f .env ]; then \
+		test -n "$(DOMAIN)" || { echo "error: OMNIROUTE_DOMAIN is not set in .env"; exit 1; }; \
+		curl -fsS "https://$(DOMAIN)/healthz" && echo; \
+	else \
+		echo "root .env not found -> local health"; \
+		$(MAKE) --no-print-directory local-health; \
+	fi
 
-shell: ## Open a shell in the OmniRoute container
-	$(COMPOSE) exec omniroute sh
+shell: ## Open a shell (VPS; local fallback)
+	@if [ -f .env ]; then $(COMPOSE) exec omniroute sh; else $(MAKE) --no-print-directory local-shell; fi
 
-password: ## Print the dashboard password
-	@grep -E '^INITIAL_PASSWORD=' .env | cut -d= -f2-
+password: ## Print the dashboard password (VPS or local)
+	@if [ -f .env ]; then grep -E '^INITIAL_PASSWORD=' .env | cut -d= -f2-; \
+	elif [ -f _local/.env ]; then grep -E '^INITIAL_PASSWORD=' _local/.env | cut -d= -f2-; \
+	else echo "error: no .env or _local/.env"; exit 1; fi
 
-domain: ## Print the dashboard URL
-	@test -n "$(DOMAIN)" || { echo "error: OMNIROUTE_DOMAIN is not set in .env"; exit 1; }
-	@echo "https://$(DOMAIN)/login"
+domain: ## Print the dashboard URL (VPS; local fallback)
+	@if [ -f .env ]; then \
+		test -n "$(DOMAIN)" || { echo "error: OMNIROUTE_DOMAIN is not set in .env"; exit 1; }; \
+		echo "https://$(DOMAIN)/login"; \
+	else \
+		$(MAKE) --no-print-directory local-show; \
+	fi
 
-show: ## Print the dashboard URL and password
-	@echo "Dashboard: https://$(DOMAIN)/login"
-	@echo "Password:  $$(grep -E '^INITIAL_PASSWORD=' .env | cut -d= -f2-)"
+show: ## Print dashboard URL and password (VPS; local fallback)
+	@if [ -f .env ]; then \
+		echo "Dashboard: https://$(DOMAIN)/login"; \
+		echo "Password:  $$(grep -E '^INITIAL_PASSWORD=' .env | cut -d= -f2-)"; \
+	else \
+		$(MAKE) --no-print-directory local-show; \
+	fi
 
-config: ## Validate compose.yaml + .env
-	$(COMPOSE) config --quiet && echo "config: OK"
+config: ## Validate compose config (VPS; local fallback)
+	@if [ -f .env ]; then $(COMPOSE) config --quiet && echo "config: OK"; else $(MAKE) --no-print-directory local-config; fi
 
-update: ## Pull new images and recreate the stack
+update: ## Pull new VPS images and recreate the stack
+	@test -f .env || { echo "error: .env is missing. Local update: edit _local/.env, then make local-pull && make local-recreate."; exit 1; }
 	$(COMPOSE) pull
 	$(COMPOSE) up -d
 
-backup: ## Archive the OmniRoute data volume into ./backups
+backup: ## Archive the VPS data volume into ./backups
+	@test -f .env || { echo "error: .env is missing; backup is a VPS command."; exit 1; }
 	@mkdir -p backups
 	$(COMPOSE) stop omniroute
 	docker run --rm \
@@ -100,7 +119,8 @@ backup: ## Archive the OmniRoute data volume into ./backups
 	$(COMPOSE) start omniroute
 	@echo "backup written to ./backups"
 
-reset: ## DESTRUCTIVE: remove containers and all data volumes
+reset: ## DESTRUCTIVE: remove VPS containers and data volumes
+	@test -f .env || { echo "error: .env is missing. For the local sandbox use 'make local-reset'."; exit 1; }
 	$(COMPOSE) down -v
 
 # ── Local debug stack (no root, no Let's Encrypt) ───────────────────────────
@@ -112,8 +132,12 @@ local-deploy: ## Local first start: .env + pull + up
 	$(MAKE) local-up
 	@$(MAKE) --no-print-directory local-show
 
-local-init: ## Generate _local/.env (localhost, internal CA)
-	bash $(LOCAL_DIR)/init-local.sh
+local-init: ## Generate _local/.env (never overwrites an existing one)
+	@if [ -f $(LOCAL_ENV) ]; then \
+		echo "$(LOCAL_ENV) already exists; leaving it untouched."; \
+	else \
+		bash $(LOCAL_DIR)/init-local.sh; \
+	fi
 
 local-pull: ## Pull images for the local stack
 	$(LOCAL_COMPOSE) pull redis omniroute caddy-local
