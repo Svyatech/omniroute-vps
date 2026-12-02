@@ -43,7 +43,8 @@ fi
 JWT_SECRET="$(openssl rand -base64 48)"
 API_KEY_SECRET="$(openssl rand -hex 32)"
 WS_BRIDGE_SECRET="$(openssl rand -base64 32)"
-INITIAL_PASSWORD="$(openssl rand -hex 12)"
+# Simple default admin password. Override with INITIAL_PASSWORD=... before deploying.
+INITIAL_PASSWORD="${INITIAL_PASSWORD:-TemP1}"
 
 sed \
   -e "s|^OMNIROUTE_DOMAIN=.*|OMNIROUTE_DOMAIN=${DOMAIN}|" \
@@ -66,3 +67,8 @@ dashboard after the first login. Keep .env private and back it up.
 
 Next: docker compose up -d
 EOF
+
+if [ "${INITIAL_PASSWORD}" = "TemP1" ]; then
+  echo
+  echo "WARNING: default password TemP1 is active. Change it after the first login."
+fi

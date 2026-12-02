@@ -22,6 +22,7 @@
 SHELL := /bin/bash
 
 MODE ?= auto
+LOCAL_TEMPLATES ?= local
 LOCAL_DIR ?= _local
 LOCAL_ENV := $(LOCAL_DIR)/.env
 VPS_ENV := .env
@@ -57,7 +58,7 @@ else
   ENV_FILE := $(LOCAL_ENV)
   PROJECT := omniroute-local
   SERVICES := redis omniroute caddy-local
-  COMPOSE := OMNIROUTE_ENV_FILE=$(LOCAL_ENV) docker compose -p omniroute-local --env-file $(LOCAL_ENV) -f compose.yaml -f $(LOCAL_DIR)/compose.local.yaml
+  COMPOSE := OMNIROUTE_ENV_FILE=$(LOCAL_ENV) docker compose -p omniroute-local --env-file $(LOCAL_ENV) -f compose.yaml -f $(LOCAL_TEMPLATES)/compose.local.yaml
 endif
 
 DOMAIN := $(shell grep -E '^OMNIROUTE_DOMAIN=' $(ENV_FILE) 2>/dev/null | cut -d= -f2)
@@ -100,7 +101,7 @@ init: ## Create .env / _local/.env with secrets (idempotent)
 	@if [ "$(RESOLVED_MODE)" = "vps" ]; then \
 		if [ -f .env ]; then echo ".env already exists; leaving it untouched."; else bash init-env.sh $(IP); fi; \
 	else \
-		if [ -f $(LOCAL_ENV) ]; then echo "$(LOCAL_ENV) already exists; leaving it untouched."; else bash $(LOCAL_DIR)/init-local.sh; fi; \
+		if [ -f $(LOCAL_ENV) ]; then echo "$(LOCAL_ENV) already exists; leaving it untouched."; else bash $(LOCAL_TEMPLATES)/init-local.sh; fi; \
 	fi
 
 pull: ## Pull images for the current stack

@@ -49,6 +49,8 @@ make deploy
 Это создаст `_local/.env`, скачает образ и поднимет Redis + OmniRoute +
 локальный Caddy. Никакого root, UFW и Let's Encrypt.
 
+Пароль админки по умолчанию: **`TemP1`** (меняется в дашборде после входа).
+
 Адреса:
 
 - напрямую: `http://127.0.0.1:20128/login`
@@ -61,15 +63,15 @@ make down
 make reset     # DESTRUCTIVE: удалить локальные volumes
 ```
 
-Всё локальное лежит в `_local/` и целиком в `.gitignore`:
+Шаблоны локального стека лежат в `local/` и коммитятся. Runtime-состояние
+(`.env`, секреты) — в `_local/`, которая целиком в `.gitignore`:
 
 ```
-_local/
-├── .env
-├── compose.local.yaml
-├── Caddyfile.local
-└── init-local.sh
+local/                 # коммитится: compose override, Caddyfile, init script
+_local/                # gitignored: .env + runtime
 ```
+
+`_local/` можно удалить в любой момент: `make deploy` создаст её заново.
 
 ## VPS
 
@@ -90,6 +92,9 @@ sudo make deploy
 3. скачает образы;
 4. поднимет OmniRoute + Redis + Caddy;
 5. напечатает URL и пароль.
+
+Пароль админки по умолчанию: **`TemP1`**. После первого входа сразу смени его
+в **Settings → Security**.
 
 Через 30–60 секунд Caddy выпустит сертификат:
 
