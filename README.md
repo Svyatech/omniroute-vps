@@ -1,30 +1,80 @@
-# OmniRoute VPS
+# OmniRoute stack
 
-Отдельный репозиторий для развёртывания [OmniRoute](https://github.com/cheaper-inference/OmniRoute) на VPS.
-Никаких исходников OmniRoute здесь нет — только Docker Compose, Caddy, Makefile и скрипты.
-На сервере используется официальный образ `cheaperinference/omniroute:3.8.54`, закреплённый по digest.
+Один репозиторий и **одна точка входа** для локального запуска и VPS.
+Внутри нет исходников OmniRoute — только Docker Compose, Caddy, Makefile и
+скрипты. Приложение берётся официальным образом
+`cheaperinference/omniroute` (3.8.54, pinned by digest).
 
 ```
-Интернет ──80/443──> Caddy (HTTPS, Let's Encrypt)
+Интернет ──80/443──> Caddy (HTTPS)
                          │
                          ▼
-                 omniroute:20128  (только внутри compose-сети)
+                 omniroute:20128  (внутри compose-сети)
                          │
                          ▼
-                    Redis (внутри сети)
+                       Redis
 ```
 
-## Требования
+## Один Makefile, два режима
 
-- Ubuntu 22.04/24.04, x86_64.
-- 1 ГБ RAM + 2 ГБ swap (создаётся автоматически). Для комфортной работы лучше 2 ГБ.
-- Публичный IPv4 и открытые порты 80/443 (или их проброс).
-- Root-доступ по SSH.
-- Домен не нужен: используется `<IP>.nip.io`.
+`make` сам определяет, где он запущен:
 
-## Быстрый старт
+| Условие | Режим |
+| --- | --- |
+| есть корневой `.env` | `vps` |
+| есть `_local/.env` | `local` |
+| macOS | `local` |
+| Linux + root | `vps` |
+| остальное | `local` |
 
-На VPS:
+Посмотреть режим:
+
+```bash
+make mode
+```
+
+Принудительно:
+
+```bash
+MODE=local make up
+MODE=vps   make up
+```
+
+## Локально (Mac)
+
+```bash
+make deploy
+```
+
+Это создаст `_local/.env`, скачает образ и поднимет Redis + OmniRoute +
+локальный Caddy. Никакого root, UFW и Let's Encrypt.
+
+Адреса:
+
+- напрямую: `http://127.0.0.1:20128/login`
+- через Caddy: `https://localhost:8443/login` (самоподписанный сертификат)
+
+```bash
+make show      # URL + пароль
+make health
+make down
+make reset     # DESTRUCTIVE: удалить локальные volumes
+```
+
+Всё локальное лежит в `_local/` и целиком в `.gitignore`:
+
+```
+_local/
+├── .env
+├── compose.local.yaml
+├── Caddyfile.local
+└── init-local.sh
+```
+
+## VPS
+
+Требования: Ubuntu 22.04/24.04 x86_64, 1 ГБ RAM (лучше 2 ГБ), публичный IPv4,
+открытые 80/443, root по SSH.
 
 ```bash
 ssh root@<VPS_IP>
@@ -33,17 +83,13 @@ cd /opt/omniroute
 sudo make deploy
 ```
 
-Репозиторий можно держать публичным: секретов в нём нет, `.env` генерируется
-уже на VPS и в git не попадает. Если хочешь приватный — добавь SSH-ключ VPS
-как deploy key в настройках репозитория и клонируй по SSH.
+`sudo make deploy` сам:
 
-`make deploy` последовательно:
-
-1. ставит Docker Engine + Compose, создаёт swap 2 ГБ, настраивает UFW;
-2. генерирует `.env` с новыми секретами и доменом `<IP>.nip.io`;
-3. тянет образы;
-4. поднимает стек;
-5. печатает URL дашборда и пароль.
+1. поставит Docker Engine + Compose, создаст swap 2 ГБ и настроит UFW;
+2. сгенерирует `.env` и домен `<IP>.nip.io`;
+3. скачает образы;
+4. поднимет OmniRoute + Redis + Caddy;
+5. напечатает URL и пароль.
 
 Через 30–60 секунд Caddy выпустит сертификат:
 
@@ -54,104 +100,34 @@ make show
 
 Дашборд: `https://<IP>.nip.io/login`.
 
-## После первого входа
-
-1. Смени пароль в **Settings → Security**.
-2. **Providers** → подключи Codex (OAuth), OpenCode Go (API key) и остальных провайдеров.
-3. **API Keys** → создай ключ для Mac/агентов.
-4. На клиенте укажи `https://<IP>.nip.io/v1` и этот ключ.
-
-Пример для Codex CLI (`~/.codex/config.toml`):
-
-```toml
-model          = "cx/gpt-5.5"
-model_provider = "omniroute"
-
-[model_providers.omniroute]
-name                 = "OmniRoute"
-base_url             = "https://<IP>.nip.io/v1"
-env_key              = "OMNIROUTE_API_KEY"
-requires_openai_auth = false
-wire_api             = "responses"
-```
-
-```bash
-export OMNIROUTE_API_KEY="sk-..."
-```
-
-## Локальная отладка
-
-Локальный деплой живёт в этом же репозитории, в каталоге `_local/`, который
-целиком в `.gitignore`:
-
-```
-_local/
-├── .env              # локальные секреты
-├── compose.local.yaml
-├── Caddyfile.local
-└── ...               # Docker volumes (named, project omniroute-local)
-```
-
-```bash
-make local-deploy
-```
-
-`local-deploy`:
-
-- создаёт `_local/.env` с `localhost` и новыми секретами;
-- поднимает Redis + OmniRoute + отдельный Caddy с внутренним CA;
-- использует project name `omniroute-local`, поэтому volumes не пересекаются с VPS;
-- не трогает UFW, swap и не требует root;
-- не пытается получить сертификат Let's Encrypt.
-
-Адреса:
-
-- напрямую: `http://127.0.0.1:20128/login`
-- через локальный Caddy: `https://localhost:8443/login` (самоподписанный сертификат, принять предупреждение)
-
-```bash
-make local-health
-make local-logs SERVICE=omniroute
-make local-down
-make local-reset    # DESTRUCTIVE: удалить локальные volumes
-rm -rf _local       # удалить и сам sandbox вместе с .env
-```
-
-Если в корне нет боевого `.env`, общие команды `make down`, `make ps`,
-`make logs`, `make restart`, `make health`, `make shell`, `make show` и
-`make password` автоматически работают с локальным стеком. `make up` и
-`make update` всегда относятся к VPS — для локалки есть `local-*`.
-
-`_local/` не коммитится и не пушится: в git попадают только `compose.yaml`,
-`Caddyfile`, Makefile и VPS-скрипты.
-
 ## Команды
 
 | Команда | Действие |
 | --- | --- |
-| `sudo make deploy` | полный первый деплой |
-| `make show` | URL дашборда + пароль |
-| `make health` | проверить `https://<домен>/healthz` |
-| `make ps` | статус контейнеров |
-| `make logs SERVICE=omniroute` | логи (`omniroute`, `caddy`, `redis`) |
-| `make restart` | перезапустить контейнеры |
-| `make recreate` | пересоздать после правки `.env` |
+| `make deploy` | первый деплой в текущем режиме |
+| `make mode` | показать режим и env-файл |
+| `make build` | скачать/pull образы (компилировать нечего) |
+| `make up` / `make start` | запустить стек |
+| `make down` | остановить и удалить контейнеры (данные остаются) |
+| `make stop` | остановить, не удаляя |
+| `make restart` | перезапустить |
+| `make recreate` | пересоздать после правки env |
+| `make ps` | статус |
+| `make logs SERVICE=omniroute` | логи (`omniroute`, `caddy`, `redis`, локально `caddy-local`) |
+| `make health` | проверить `/healthz` |
+| `make show` | режим, URL, пароль |
+| `make password` | только пароль |
+| `make shell` | shell внутри контейнера |
+| `make config` | проверить compose |
 | `make update` | pull + пересоздать |
 | `make backup` | архив data-volume в `./backups` |
-| `make shell` | shell внутри контейнера OmniRoute |
-| `make password` | пароль дашборда |
-| `make reset` | **удалить контейнеры и все данные** |
+| `make reset` | **удалить контейнеры и данные** |
 
-`make init` не перезаписывает существующий `.env`. Если нужен другой IP/домен:
-
-```bash
-nano .env          # OMNIROUTE_DOMAIN=...
-make recreate
-```
+`make init` идемпотентен: существующий `.env` / `_local/.env` не перезаписывает.
 
 ## Настройки памяти
 
-В `.env`:
+VPS-профиль (1 ГБ + swap) находится в `.env`:
 
 ```dotenv
 OMNIROUTE_MEMORY_MB=512
@@ -159,7 +135,7 @@ OMNIROUTE_MEMORY_LIMIT=820m
 OMNIROUTE_MEMSWAP_LIMIT=1820m
 ```
 
-Это профиль для 1 ГБ VPS в роли прокси. После апгрейда до 2 ГБ:
+После апгрейда до 2 ГБ:
 
 ```dotenv
 OMNIROUTE_MEMORY_MB=1536
@@ -171,19 +147,48 @@ OMNIROUTE_MEMSWAP_LIMIT=3g
 make recreate
 ```
 
-## Обновление
+Локально профиль мягче: `_local/.env` даёт 1 ГБ heap и лимит 2 ГБ.
 
-Версия закреплена в `.env`:
+## Провайдеры и клиенты
 
-```dotenv
-OMNIROUTE_IMAGE=cheaperinference/omniroute@sha256:...
+1. Войди в дашборд, смени пароль в **Settings → Security**.
+2. **Providers** → Codex (OAuth), OpenCode Go (API key), остальные.
+3. **API Keys** → создай ключ для Mac/агентов.
+4. На клиенте укажи `https://<домен>/v1` (VPS) или
+   `http://127.0.0.1:20128/v1` (локально) и этот ключ.
+
+Codex CLI (`~/.codex/config.toml`):
+
+```toml
+model          = "cx/gpt-5.5"
+model_provider = "omniroute"
+
+[model_providers.omniroute]
+name                 = "OmniRoute"
+base_url             = "https://<домен>/v1"
+env_key              = "OMNIROUTE_API_KEY"
+requires_openai_auth = false
+wire_api             = "responses"
 ```
 
-1. Найди digest новой версии на Docker Hub (`cheaperinference/omniroute`).
-2. Поменяй `OMNIROUTE_IMAGE` в `.env`.
-3. `make update`.
+```bash
+export OMNIROUTE_API_KEY="sk-..."
+```
 
-Не используй `:latest` на unattended-сервере.
+## Обновление
+
+Версия закреплена в env-файле (`OMNIROUTE_IMAGE=...@sha256:...`).
+Порядок:
+
+```bash
+make backup
+# поменять digest в .env (VPS) или _local/.env (локально)
+make update
+make health
+```
+
+Не используй `:latest` на unattended-сервере. Откат — вернуть старый digest и
+сделать `make update`; если миграции БД уже прошли, восстановить бэкап.
 
 ## Бэкап
 
@@ -192,34 +197,37 @@ make backup
 ls -lh backups/
 ```
 
-Архив лежит в `backups/` (gitignored). Храни копию вне VPS.
-Вместе с данными сохрани `.env`: без `JWT_SECRET` и `API_KEY_SECRET` старые сессии и ключи не расшифруются.
+Работает в обоих режимах: Makefile сам выбирает volume
+`omniroute_omniroute-data` или `omniroute-local_omniroute-data`.
+Храни копию вне сервера вместе с env-файлом: без `JWT_SECRET` и
+`API_KEY_SECRET` старые сессии и ключи не расшифруются.
 
 ## Безопасность
 
 - Наружу открыты только SSH, 80 и 443; OmniRoute слушает `127.0.0.1:20128`.
 - `REQUIRE_API_KEY=true`, дашборд за паролем.
-- `nip.io`-домен публичный: любой, кто его знает, увидит страницу логина. Поэтому сильный пароль и API-ключи обязательны.
-- Хочешь полностью закрытый доступ — убери Caddy и используй SSH-туннель:
-  `ssh -L 20128:127.0.0.1:20128 root@<VPS_IP>`.
-- Web-cookie провайдеры (`gemini-web`, `claude-web`) здесь недоступны: нужен образ с Chromium и больше RAM.
+- `nip.io`-домен публичный: сильный пароль и API-ключи обязательны.
+- Закрытый доступ без Caddy: `ssh -L 20128:127.0.0.1:20128 root@<VPS_IP>`.
+- Web-cookie провайдеры (`gemini-web`, `claude-web`) не поддерживаются этим
+  образом: нужен вариант с Chromium и больше RAM.
 
 ## Диагностика
 
 ```bash
+make mode
 make ps
-make logs SERVICE=caddy
 make logs SERVICE=omniroute
+make logs SERVICE=caddy      # только VPS
 free -h
 swapon --show
 ```
 
 **Caddy не выпускает сертификат**
 - `dig +short <домен>` должен вернуть IP VPS.
-- Порты 80/443 должны быть открыты у провайдера и в UFW.
+- 80/443 должны быть открыты у провайдера и в UFW.
 - `make logs SERVICE=caddy | grep -i acme`.
 
 **OmniRoute перезапускается / OOM**
 - Уменьши `OMNIROUTE_MEMORY_MB` до 384 и `OMNIROUTE_MEMORY_LIMIT` до 700m.
-- Проверь swap: `swapon --show`.
+- Проверь `swapon --show`.
 - Лучшее решение — VPS на 2 ГБ.
