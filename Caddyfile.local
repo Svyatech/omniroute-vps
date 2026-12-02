@@ -1,0 +1,17 @@
+# Local debugging only — Caddy's internal CA, no Let's Encrypt.
+# Your browser will warn about the certificate; curl needs -k.
+#
+# https://localhost:8443 -> omniroute:20128
+
+https://localhost:8443 {
+	tls internal
+
+	header {
+		X-Robots-Tag "noindex, nofollow"
+		-Server
+	}
+
+	reverse_proxy omniroute:20128 {
+		flush_interval -1
+	}
+}

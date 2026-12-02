@@ -79,6 +79,38 @@ wire_api             = "responses"
 export OMNIROUTE_API_KEY="sk-..."
 ```
 
+## Локальная отладка
+
+Не запускай локальный стек в каталоге с боевым `.env` — сделай отдельный клон:
+
+```bash
+git clone https://github.com/Svyatech/omniroute-vps.git ~/projects/omniroute-vps-local
+cd ~/projects/omniroute-vps-local
+make local-deploy
+```
+
+`local-deploy`:
+
+- создаёт локальный `.env` (gitignored) с `localhost` и новыми секретами;
+- поднимает Redis + OmniRoute + отдельный Caddy с внутренним CA;
+- использует проект `omniroute-local`, поэтому volumes не пересекаются с VPS;
+- не трогает UFW, swap и не требует root;
+- не пытается получить сертификат Let's Encrypt.
+
+Адреса:
+
+- напрямую: `http://127.0.0.1:20128/login`
+- через локальный Caddy: `https://localhost:8443/login` (самоподписанный сертификат, принять предупреждение)
+
+```bash
+make local-health
+make local-logs SERVICE=omniroute
+make local-down
+make local-reset    # DESTRUCTIVE: удалить локальные volumes
+```
+
+Локальный `.env` и volumes живут только в этом клоне и не попадают в git.
+
 ## Команды
 
 | Команда | Действие |
