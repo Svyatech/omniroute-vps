@@ -1,0 +1,10 @@
+# Secrets — generated on the VPS by `make init`
+.env
+.env.*
+!.env.example
+
+# Local/backup data
+backups/
+data/
+*.log
+.DS_Store

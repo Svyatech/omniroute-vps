@@ -1,0 +1,18 @@
+# OmniRoute behind Caddy on a nip.io hostname (no domain purchase required).
+# Caddy obtains and renews a Let's Encrypt certificate automatically.
+#
+# `flush_interval -1` disables response buffering so SSE tokens from
+# /v1/chat/completions and /v1/responses reach the client immediately.
+# Compression is intentionally off: it can delay SSE and costs CPU on a
+# small VPS.
+
+{$OMNIROUTE_DOMAIN} {
+	header {
+		X-Robots-Tag "noindex, nofollow"
+		-Server
+	}
+
+	reverse_proxy omniroute:20128 {
+		flush_interval -1
+	}
+}
