@@ -120,7 +120,9 @@ make show
 | `make shell` | shell внутри контейнера |
 | `make config` | проверить compose |
 | `make update` | pull + пересоздать |
-| `make backup` | архив data-volume в `./backups` |
+| `make backup` | бэкап только SQLite-БД в `./backups` |
+| `make backup-full` | бэкап всего data-volume |
+| `make restore FILE=...` | восстановить БД из файла |
 | `make reset` | **удалить контейнеры и данные** |
 
 `make init` идемпотентен: существующий `.env` / `_local/.env` не перезаписывает.
@@ -190,17 +192,54 @@ make health
 Не используй `:latest` на unattended-сервере. Откат — вернуть старый digest и
 сделать `make update`; если миграции БД уже прошли, восстановить бэкап.
 
-## Бэкап
+## Бэкап БД и восстановление
+
+База одна: `/app/data/storage.sqlite` (в WAL-режиме). `make backup` делает
+консистентный online-снимок через SQLite `VACUUM INTO`, без остановки
+приложения:
 
 ```bash
 make backup
 ls -lh backups/
+# backups/storage-2026-12-02-175648.sqlite
 ```
 
-Работает в обоих режимах: Makefile сам выбирает volume
+Восстановление:
+
+```bash
+make restore FILE=backups/storage-2026-12-02-175648.sqlite
+```
+
+`make restore`:
+
+1. проверяет, что файл действительно SQLite;
+2. останавливает контейнер OmniRoute;
+3. сохраняет текущую БД в `backups/pre-restore-<timestamp>.tar.gz`;
+4. заменяет `storage.sqlite`, выставляет владельца `1000:1000`;
+5. поднимает контейнер и ждёт `health`.
+
+Если restore прервался и контейнер остался остановленным:
+
+```bash
+make up
+```
+
+Вернуть БД, сохранённую перед restore:
+
+```bash
+mkdir -p /tmp/pre-restore
+tar -xzf backups/pre-restore-2026-12-02-175652.tar.gz -C /tmp/pre-restore
+make restore FILE=/tmp/pre-restore/storage.sqlite
+```
+
+`make backup-full` архивирует весь volume (`storage.sqlite`, логи, `server.env`).
+Для обычного восстановления он не нужен.
+
+Бэкапы работают в обоих режимах: Makefile сам выбирает volume
 `omniroute_omniroute-data` или `omniroute-local_omniroute-data`.
 Храни копию вне сервера вместе с env-файлом: без `JWT_SECRET` и
-`API_KEY_SECRET` старые сессии и ключи не расшифруются.
+`API_KEY_SECRET` старые сессии и ключи не расшифруются. В бэкапе есть
+зашифрованные ключи провайдеров, поэтому не клади его в публичный репозиторий.
 
 ## Безопасность
 

@@ -1,4 +1,4 @@
-.PHONY: help mode build deploy bootstrap init pull up start down stop restart recreate ps logs health shell password domain show config update backup reset
+.PHONY: help mode build deploy bootstrap init pull up start down stop restart recreate ps logs health shell password domain show config update backup backup-full restore db-backup db-restore reset
 
 # OmniRoute stack — ONE entry point.
 #
@@ -62,6 +62,8 @@ endif
 
 DOMAIN := $(shell grep -E '^OMNIROUTE_DOMAIN=' $(ENV_FILE) 2>/dev/null | cut -d= -f2)
 DATA_VOLUME := $(PROJECT)_omniroute-data
+BACKUP_DIR ?= backups
+DB_FILE ?= storage.sqlite
 
 help: ## Show this help
 	@echo "OmniRoute stack — mode: $(RESOLVED_MODE) (env: $(ENV_FILE))"
@@ -191,16 +193,56 @@ update: ## Pull new images and recreate the stack
 	$(COMPOSE) pull $(SERVICES)
 	$(COMPOSE) up -d $(SERVICES)
 
-backup: ## Archive the OmniRoute data volume into ./backups
+backup: ## Backup only the SQLite DB into ./backups
 	@test -f $(ENV_FILE) || { echo "error: $(ENV_FILE) is missing. Run 'make init' first."; exit 1; }
-	@mkdir -p backups
+	@test -n "$$($(COMPOSE) ps -q omniroute 2>/dev/null)" || { echo "error: omniroute is not running. Run 'make up' first."; exit 1; }
+	@mkdir -p $(BACKUP_DIR)
+	@set -e; \
+	  name="$$(basename "$(DB_FILE)" .sqlite)-$$(date +%Y-%m-%d-%H%M%S).sqlite"; \
+	  $(COMPOSE) exec -T omniroute rm -f /app/data/.db-backup.sqlite; \
+	  $(COMPOSE) exec -T omniroute node -e "const Database=require('better-sqlite3'); const db=new Database('/app/data/$(DB_FILE)',{readonly:true}); db.exec(\"VACUUM INTO '/app/data/.db-backup.sqlite'\"); db.close();"; \
+	  id="$$($(COMPOSE) ps -q omniroute)"; \
+	  docker cp "$$id:/app/data/.db-backup.sqlite" "$(BACKUP_DIR)/$$name"; \
+	  $(COMPOSE) exec -T omniroute rm -f /app/data/.db-backup.sqlite; \
+	  echo "DB backup: $(BACKUP_DIR)/$$name"
+
+backup-full: ## Archive the whole data volume into ./backups
+	@test -f $(ENV_FILE) || { echo "error: $(ENV_FILE) is missing. Run 'make init' first."; exit 1; }
+	@mkdir -p $(BACKUP_DIR)
 	$(COMPOSE) stop omniroute
 	docker run --rm \
 		-v $(DATA_VOLUME):/data:ro \
-		-v "$$PWD/backups:/backup" \
-		alpine:3.23 tar -C /data -czf /backup/omniroute-$$(date +%F-%H%M).tar.gz .
+		-v "$$PWD/$(BACKUP_DIR):/backup" \
+		alpine:3.23 tar -C /data -czf /backup/omniroute-full-$$(date +%Y-%m-%d-%H%M%S).tar.gz .
 	$(COMPOSE) start omniroute
-	@echo "backup written to ./backups"
+	@echo "full backup: $(BACKUP_DIR)/omniroute-full-*.tar.gz"
+
+restore: ## Restore DB from FILE=backups/storage-....sqlite
+	@test -n "$(FILE)" || { echo "error: set FILE=backups/storage-....sqlite"; exit 1; }
+	@test -f "$(FILE)" || { echo "error: $(FILE) not found"; exit 1; }
+	@test -f $(ENV_FILE) || { echo "error: $(ENV_FILE) is missing. Run 'make init' first."; exit 1; }
+	@head -c 16 "$(FILE)" | grep -aq 'SQLite format 3' || { echo "error: $(FILE) is not a SQLite database"; exit 1; }
+	@mkdir -p $(BACKUP_DIR)
+	@set -e; \
+	  stamp=$$(date +%Y-%m-%d-%H%M%S); \
+	  backup_dir="$$(cd "$$(dirname "$(FILE)")" && pwd)"; \
+	  $(COMPOSE) stop omniroute; \
+	  docker run --rm \
+	    -v $(DATA_VOLUME):/data:ro \
+	    -v "$$PWD/$(BACKUP_DIR):/backup" \
+	    alpine:3.23 sh -c "tar -C /data -czf /backup/pre-restore-$$stamp.tar.gz storage.sqlite storage.sqlite-wal storage.sqlite-shm 2>/dev/null || true"; \
+	  docker run --rm \
+	    -v $(DATA_VOLUME):/data \
+	    -v "$$backup_dir:/backup:ro" \
+	    alpine:3.23 sh -c "rm -f /data/storage.sqlite /data/storage.sqlite-wal /data/storage.sqlite-shm; cp '/backup/$(notdir $(FILE))' /data/storage.sqlite; chown 1000:1000 /data/storage.sqlite; chmod 600 /data/storage.sqlite"; \
+	  $(COMPOSE) up -d omniroute; \
+	  echo "restored: $(FILE)"; \
+	  echo "previous DB: $(BACKUP_DIR)/pre-restore-$$stamp.tar.gz"
+	@$(MAKE) --no-print-directory health
+
+db-backup: backup ## Alias for backup (DB only)
+
+db-restore: restore ## Alias for restore (DB only)
 
 reset: ## DESTRUCTIVE: remove containers and all data volumes
 	@test -f $(ENV_FILE) || { echo "error: $(ENV_FILE) is missing. Run 'make init' first."; exit 1; }
