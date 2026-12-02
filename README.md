@@ -1,41 +1,45 @@
 # OmniRoute stack
 
-Один репозиторий и **одна точка входа** для локального запуска и VPS.
-Внутри нет исходников OmniRoute — только Docker Compose, Caddy, Makefile и
-скрипты. Приложение берётся официальным образом
-`cheaperinference/omniroute` (3.8.54, pinned by digest).
+Один репозиторий, один `compose.yaml`, один `Caddyfile`, один `.env`.
+Всё лежит в корне и коммитится, кроме `.env` и `backups/`.
+
+Внутри нет исходников OmniRoute: приложение берётся официальным образом
+`cheaperinference/omniroute` (3.8.54, pinned by digest). Локально и на VPS
+запускаются **одни и те же контейнеры**; отличаются только значения в `.env`.
 
 ```
 Интернет ──80/443──> Caddy (HTTPS)
                          │
                          ▼
-                 omniroute:20128  (внутри compose-сети)
+                 omniroute:20128  (loopback + compose network)
                          │
                          ▼
                        Redis
 ```
 
-## Один Makefile, два режима
+## Один набор команд
 
-`make` сам определяет, где он запущен:
+```bash
+make deploy      # первый деплой: .env + pull + up + health
+make up          # запустить
+make down        # остановить и удалить контейнеры (volumes остаются)
+make stop        # остановить
+make restart
+make recreate    # после правки .env
+make ps
+make logs SERVICE=omniroute
+make health
+make show
+make password
+make build       # docker compose pull
+make reset       # DESTRUCTIVE: удалить контейнеры и данные
+```
 
-| Условие | Режим |
-| --- | --- |
-| есть корневой `.env` | `vps` |
-| есть `_local/.env` | `local` |
-| macOS | `local` |
-| Linux + root | `vps` |
-| остальное | `local` |
-
-Посмотреть режим:
+`make` определяет режим по `.env` (`STACK_MODE=local|vps`), а если `.env` ещё
+нет — по платформе: macOS → local, Linux + root → vps.
 
 ```bash
 make mode
-```
-
-Принудительно:
-
-```bash
 MODE=local make up
 MODE=vps   make up
 ```
@@ -46,32 +50,19 @@ MODE=vps   make up
 make deploy
 ```
 
-Это создаст `_local/.env`, скачает образ и поднимет Redis + OmniRoute +
-локальный Caddy. Никакого root, UFW и Let's Encrypt.
+`init-env.sh` создаст `.env`:
 
-Пароль админки по умолчанию: **`TemP1`** (меняется в дашборде после входа).
+- `STACK_MODE=local`
+- `OMNIROUTE_DOMAIN=localhost:8443`
+- Caddy internal CA (`CADDY_GLOBAL_OPTIONS=local_certs`)
+- порты `8080`/`8443`, чтобы не занимать системные 80/443
+- пароль админки `TemP1`
+- heap 1 ГБ, лимит 2 ГБ
 
 Адреса:
 
 - напрямую: `http://127.0.0.1:20128/login`
 - через Caddy: `https://localhost:8443/login` (самоподписанный сертификат)
-
-```bash
-make show      # URL + пароль
-make health
-make down
-make reset     # DESTRUCTIVE: удалить локальные volumes
-```
-
-Шаблоны локального стека лежат в `local/` и коммитятся. Runtime-состояние
-(`.env`, секреты) — в `_local/`, которая целиком в `.gitignore`:
-
-```
-local/                 # коммитится: compose override, Caddyfile, init script
-_local/                # gitignored: .env + runtime
-```
-
-`_local/` можно удалить в любой момент: `make deploy` создаст её заново.
 
 ## VPS
 
@@ -85,64 +76,51 @@ cd /opt/omniroute
 sudo make deploy
 ```
 
-`sudo make deploy` сам:
+`make deploy` сам:
 
 1. поставит Docker Engine + Compose, создаст swap 2 ГБ и настроит UFW;
-2. сгенерирует `.env` и домен `<IP>.nip.io`;
+2. сгенерирует `.env`: `STACK_MODE=vps`, домен `<IP>.nip.io`, Let's Encrypt,
+   порты 80/443, пароль `TemP1`, heap 512 МБ;
 3. скачает образы;
 4. поднимет OmniRoute + Redis + Caddy;
-5. напечатает URL и пароль.
+5. проверит health.
 
-Пароль админки по умолчанию: **`TemP1`**. После первого входа сразу смени его
-в **Settings → Security**.
+Дашборд: `https://<IP>.nip.io/login`, пароль `TemP1`.
+После первого входа смени пароль в **Settings → Security**.
 
-Через 30–60 секунд Caddy выпустит сертификат:
+Если автоопределение IP ошибётся:
 
 ```bash
-make health
-make show
+sudo make deploy IP=1.2.3.4
 ```
 
-Дашборд: `https://<IP>.nip.io/login`.
+## Что в `.env`
 
-## Команды
+`init-env.sh` создаёт секреты и профиль. Вручную менять можно так:
 
-| Команда | Действие |
-| --- | --- |
-| `make deploy` | первый деплой в текущем режиме |
-| `make mode` | показать режим и env-файл |
-| `make build` | скачать/pull образы (компилировать нечего) |
-| `make up` / `make start` | запустить стек |
-| `make down` | остановить и удалить контейнеры (данные остаются) |
-| `make stop` | остановить, не удаляя |
-| `make restart` | перезапустить |
-| `make recreate` | пересоздать после правки env |
-| `make ps` | статус |
-| `make logs SERVICE=omniroute` | логи (`omniroute`, `caddy`, `redis`, локально `caddy-local`) |
-| `make health` | проверить `/healthz` |
-| `make show` | режим, URL, пароль |
-| `make password` | только пароль |
-| `make shell` | shell внутри контейнера |
-| `make config` | проверить compose |
-| `make update` | pull + пересоздать |
-| `make backup` | бэкап только SQLite-БД в `./backups` |
-| `make backup-full` | бэкап всего data-volume |
-| `make restore FILE=...` | восстановить БД из файла |
-| `make reset` | **удалить контейнеры и данные** |
+```bash
+nano .env
+make recreate
+```
 
-`make init` идемпотентен: существующий `.env` / `_local/.env` не перезаписывает.
-
-## Настройки памяти
-
-VPS-профиль (1 ГБ + swap) находится в `.env`:
+Ключевые поля:
 
 ```dotenv
-OMNIROUTE_MEMORY_MB=512
-OMNIROUTE_MEMORY_LIMIT=820m
-OMNIROUTE_MEMSWAP_LIMIT=1820m
+STACK_MODE=local|vps
+OMNIROUTE_DOMAIN=localhost:8443 | <ip>.nip.io
+NEXT_PUBLIC_BASE_URL=https://...
+CADDY_GLOBAL_OPTIONS=local_certs | (пусто)
+CADDY_HTTP_PORT=8080 | 80
+CADDY_HTTPS_PORT=8443 | 443
+CADDY_INTERNAL_HTTPS_PORT=8443 | 443
+AUTH_COOKIE_SECURE=false | true
+INITIAL_PASSWORD=TemP1
+OMNIROUTE_MEMORY_MB=1024 | 512
+OMNIROUTE_MEMORY_LIMIT=2g | 820m
+OMNIROUTE_MEMSWAP_LIMIT=3g | 1820m
 ```
 
-После апгрейда до 2 ГБ:
+После апгрейда VPS до 2 ГБ:
 
 ```dotenv
 OMNIROUTE_MEMORY_MB=1536
@@ -154,11 +132,9 @@ OMNIROUTE_MEMSWAP_LIMIT=3g
 make recreate
 ```
 
-Локально профиль мягче: `_local/.env` даёт 1 ГБ heap и лимит 2 ГБ.
-
 ## Провайдеры и клиенты
 
-1. Войди в дашборд, смени пароль в **Settings → Security**.
+1. Войди в дашборд, смени пароль.
 2. **Providers** → Codex (OAuth), OpenCode Go (API key), остальные.
 3. **API Keys** → создай ключ для Mac/агентов.
 4. На клиенте укажи `https://<домен>/v1` (VPS) или
@@ -184,46 +160,35 @@ export OMNIROUTE_API_KEY="sk-..."
 
 ## Обновление
 
-Версия закреплена в env-файле (`OMNIROUTE_IMAGE=...@sha256:...`).
-Порядок:
+Версия закреплена в `.env` (`OMNIROUTE_IMAGE=...@sha256:...`).
 
 ```bash
 make backup
-# поменять digest в .env (VPS) или _local/.env (локально)
+# поменять digest в .env
 make update
 make health
 ```
 
-Не используй `:latest` на unattended-сервере. Откат — вернуть старый digest и
-сделать `make update`; если миграции БД уже прошли, восстановить бэкап.
+Откат — вернуть старый digest и `make update`; если миграции уже прошли,
+восстановить БД из бэкапа.
 
 ## Бэкап БД и восстановление
 
-База одна: `/app/data/storage.sqlite` (в WAL-режиме). `make backup` делает
-консистентный online-снимок через SQLite `VACUUM INTO`, без остановки
-приложения:
+База одна: `storage.sqlite`.
 
 ```bash
 make backup
-ls -lh backups/
 # backups/storage-2026-12-02-175648.sqlite
-```
 
-Восстановление:
-
-```bash
 make restore FILE=backups/storage-2026-12-02-175648.sqlite
 ```
 
-`make restore`:
+`make backup` делает консистентный online-снимок через `VACUUM INTO`, не
+останавливая приложение. `make restore` проверяет файл, останавливает
+контейнер, сохраняет текущую БД в `backups/pre-restore-*.tar.gz`, подменяет
+`storage.sqlite`, поднимает контейнер и ждёт health.
 
-1. проверяет, что файл действительно SQLite;
-2. останавливает контейнер OmniRoute;
-3. сохраняет текущую БД в `backups/pre-restore-<timestamp>.tar.gz`;
-4. заменяет `storage.sqlite`, выставляет владельца `1000:1000`;
-5. поднимает контейнер и ждёт `health`.
-
-Если restore прервался и контейнер остался остановленным:
+Если restore прервался:
 
 ```bash
 make up
@@ -237,23 +202,18 @@ tar -xzf backups/pre-restore-2026-12-02-175652.tar.gz -C /tmp/pre-restore
 make restore FILE=/tmp/pre-restore/storage.sqlite
 ```
 
-`make backup-full` архивирует весь volume (`storage.sqlite`, логи, `server.env`).
-Для обычного восстановления он не нужен.
-
-Бэкапы работают в обоих режимах: Makefile сам выбирает volume
-`omniroute_omniroute-data` или `omniroute-local_omniroute-data`.
-Храни копию вне сервера вместе с env-файлом: без `JWT_SECRET` и
-`API_KEY_SECRET` старые сессии и ключи не расшифруются. В бэкапе есть
-зашифрованные ключи провайдеров, поэтому не клади его в публичный репозиторий.
+`make backup-full` архивирует весь data-volume (БД, логи, `server.env`).
+Бэкапы gitignored. В них зашифрованные ключи провайдеров — не публикуй.
 
 ## Безопасность
 
 - Наружу открыты только SSH, 80 и 443; OmniRoute слушает `127.0.0.1:20128`.
 - `REQUIRE_API_KEY=true`, дашборд за паролем.
+- `TemP1` — временный пароль, смени его сразу после первого входа.
 - `nip.io`-домен публичный: сильный пароль и API-ключи обязательны.
 - Закрытый доступ без Caddy: `ssh -L 20128:127.0.0.1:20128 root@<VPS_IP>`.
-- Web-cookie провайдеры (`gemini-web`, `claude-web`) не поддерживаются этим
-  образом: нужен вариант с Chromium и больше RAM.
+- Web-cookie провайдеры (`gemini-web`, `claude-web`) этим образом не
+  поддерживаются: нужен вариант с Chromium и больше RAM.
 
 ## Диагностика
 
@@ -261,7 +221,7 @@ make restore FILE=/tmp/pre-restore/storage.sqlite
 make mode
 make ps
 make logs SERVICE=omniroute
-make logs SERVICE=caddy      # только VPS
+make logs SERVICE=caddy
 free -h
 swapon --show
 ```

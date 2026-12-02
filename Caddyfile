@@ -1,10 +1,13 @@
-# OmniRoute behind Caddy on a nip.io hostname (no domain purchase required).
-# Caddy obtains and renews a Let's Encrypt certificate automatically.
+# ONE Caddyfile for local and VPS.
 #
-# `flush_interval -1` disables response buffering so SSE tokens from
-# /v1/chat/completions and /v1/responses reach the client immediately.
-# Compression is intentionally off: it can delay SSE and costs CPU on a
-# small VPS.
+# VPS:   OMNIROUTE_DOMAIN=<ip>.nip.io, CADDY_GLOBAL_OPTIONS empty -> Let's Encrypt.
+# Local: OMNIROUTE_DOMAIN=localhost:8443, CADDY_GLOBAL_OPTIONS=local_certs -> internal CA.
+#
+# flush_interval -1 disables buffering so SSE tokens stream immediately.
+
+{
+	{$CADDY_GLOBAL_OPTIONS}
+}
 
 {$OMNIROUTE_DOMAIN} {
 	header {

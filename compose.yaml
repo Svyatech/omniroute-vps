@@ -1,12 +1,9 @@
 name: omniroute
 
-# Small VPS profile (1 GB RAM + 2 GB swap):
-#   - official image, pinned by digest (no build on the VPS)
-#   - only Caddy is published on 80/443; OmniRoute stays on loopback
-#   - Redis is private to the compose network
-#   - hard memory caps + swap headroom, JSON logs capped at 30 MB per service
-#
-# Usage: see README.md in this directory.
+# ONE compose file for local and VPS.
+# The only difference is .env: domain, Caddy ports, memory profile.
+# Local: https://localhost:8443 with Caddy's internal CA.
+# VPS:   https://<ip>.nip.io with Let's Encrypt.
 
 x-logging: &default-logging
   driver: json-file
@@ -50,8 +47,7 @@ services:
       redis:
         condition: service_healthy
     env_file:
-      # VPS default: .env. Local sandbox overrides this with _local/.env.
-      - ${OMNIROUTE_ENV_FILE:-.env}
+      - .env
     environment:
       NODE_ENV: production
       PORT: "20128"
@@ -59,21 +55,17 @@ services:
       HOSTNAME: 0.0.0.0
       DATA_DIR: /app/data
       REDIS_URL: redis://redis:6379
-      REQUIRE_API_KEY: "true"
+      REQUIRE_API_KEY: ${REQUIRE_API_KEY:-true}
+      AUTH_COOKIE_SECURE: ${AUTH_COOKIE_SECURE:-true}
       JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in .env}
       API_KEY_SECRET: ${API_KEY_SECRET:?Set API_KEY_SECRET in .env}
       INITIAL_PASSWORD: ${INITIAL_PASSWORD:?Set INITIAL_PASSWORD in .env}
       OMNIROUTE_WS_BRIDGE_SECRET: ${OMNIROUTE_WS_BRIDGE_SECRET:?Set OMNIROUTE_WS_BRIDGE_SECRET in .env}
-      # Keep this in sync with the public URL Caddy serves.
-      NEXT_PUBLIC_BASE_URL: https://${OMNIROUTE_DOMAIN:?Set OMNIROUTE_DOMAIN in .env}
+      NEXT_PUBLIC_BASE_URL: ${NEXT_PUBLIC_BASE_URL:?Set NEXT_PUBLIC_BASE_URL in .env}
       BASE_URL: http://omniroute:20128
-      AUTH_COOKIE_SECURE: "true"
-      # Node heap for the proxy process. 512 MB fits a 1 GB host; raise both
-      # this and OMNIROUTE_MEMORY_LIMIT after upgrading the VPS to 2+ GB.
       OMNIROUTE_MEMORY_MB: ${OMNIROUTE_MEMORY_MB:-512}
       NODE_OPTIONS: --max-old-space-size=${OMNIROUTE_MEMORY_MB:-512}
     ports:
-      # Loopback only. Caddy talks to the container over the compose network.
       - "127.0.0.1:${OMNIROUTE_PORT:-20128}:20128"
     volumes:
       - omniroute-data:/app/data
@@ -84,8 +76,6 @@ services:
     cap_drop:
       - ALL
     pids_limit: 256
-    # Caps, not reservations. The swap headroom absorbs long coding-agent
-    # requests without the kernel OOM-killing Node.
     mem_limit: ${OMNIROUTE_MEMORY_LIMIT:-820m}
     memswap_limit: ${OMNIROUTE_MEMSWAP_LIMIT:-1820m}
     healthcheck:
@@ -102,12 +92,13 @@ services:
     depends_on:
       omniroute:
         condition: service_healthy
-    ports:
-      - "80:80"
-      - "443:443"
-      - "443:443/udp"
     environment:
       OMNIROUTE_DOMAIN: ${OMNIROUTE_DOMAIN:?Set OMNIROUTE_DOMAIN in .env}
+      CADDY_GLOBAL_OPTIONS: ${CADDY_GLOBAL_OPTIONS:-}
+    ports:
+      - "${CADDY_BIND_HOST:-0.0.0.0}:${CADDY_HTTP_PORT:-80}:80"
+      - "${CADDY_BIND_HOST:-0.0.0.0}:${CADDY_HTTPS_PORT:-443}:${CADDY_INTERNAL_HTTPS_PORT:-443}"
+      - "${CADDY_BIND_HOST:-0.0.0.0}:${CADDY_HTTPS_PORT:-443}:${CADDY_INTERNAL_HTTPS_PORT:-443}/udp"
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
       - caddy-data:/data
